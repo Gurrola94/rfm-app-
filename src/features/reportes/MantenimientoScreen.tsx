@@ -7,10 +7,10 @@ import { formatDateTime } from "@/utils/format";
 const PRIORITY_ORDER: Record<string, number> = { Urgente: 0, Media: 1, Baja: 2 };
 
 export function MantenimientoScreen({
-  reports, onDetail, onTab, tab, title = "Mantenimiento", admin = false,
+  reports, onDetail, onTab, tab, admin = false, technician = false,
 }: {
   reports: Report[]; onDetail: (id: string) => void; onTab: (t: Tab) => void; tab: Tab;
-  readOnly?: boolean; title?: string; admin?: boolean;
+  readOnly?: boolean; admin?: boolean; technician?: boolean;
 }) {
 
   const pending = reports
@@ -31,7 +31,7 @@ export function MantenimientoScreen({
 
   return (
     <>
-      <NavHeader title={title} />
+      <NavHeader />
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 pt-5 pb-4 scrollbar-hide">
         <h2 className="text-[#0e1f4d] text-base font-extrabold mb-3">
           Reportes pendientes ({pending.length})
@@ -63,7 +63,7 @@ export function MantenimientoScreen({
           )}
         </div>
       </div>
-      <TabBar active={tab} onChange={onTab} admin={admin} />
+      <TabBar active={tab} onChange={onTab} admin={admin} technician={technician} />
     </>
   );
 }

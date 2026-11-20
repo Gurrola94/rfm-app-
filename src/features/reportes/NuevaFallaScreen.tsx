@@ -218,16 +218,7 @@ export function NuevaFallaScreen({
 
   return (
     <>
-      <NavHeader
-        title={
-          role === "admin"
-            ? "Administracion"
-            : role === "tecnico"
-              ? "Tecnico"
-              : "Docente"
-        }
-      />
-
+      <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f3f6fb] px-5 py-6 scrollbar-hide">
         <div className="flex h-full flex-col justify-center">
           <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-[0_18px_45px_rgba(15,23,42,0.08)] space-y-5">

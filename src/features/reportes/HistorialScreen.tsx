@@ -139,15 +139,7 @@ export function HistorialScreen({
 
   return (
     <>
-      <NavHeader
-        title={
-          role === "admin"
-            ? "Administracion"
-            : role === "tecnico"
-              ? "Tecnico"
-              : "Docente"
-        }
-      />
+      <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 pt-5 pb-4 scrollbar-hide">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-base font-extrabold text-[#0e1f4d]">
@@ -389,7 +381,12 @@ export function HistorialScreen({
           )}
         </div>
       </div>
-      <TabBar active={tab} onChange={onTab} admin={role === "admin"} />
+      <TabBar
+        active={tab}
+        onChange={onTab}
+        admin={role === "admin"}
+        technician={role === "tecnico"}
+      />
       {confirmReport && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0e1f4d]/40 p-5">
           <div

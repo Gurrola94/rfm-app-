@@ -4,7 +4,7 @@ export type Role = "docente" | "tecnico" | "admin";
 export type Priority = "Urgente" | "Media" | "Baja";
 export type Status = "Pendiente" | "En proceso" | "Resuelto" | "Cancelado";
 export type Category = "Minisplit/Clima" | "Chapas/Puertas" | "Eléctrico" | "Mobiliario" | "Plomería" | "Tecnología";
-export type Tab = "home" | "usuarios" | "reportes" | "perfil";
+export type Tab = "home" | "usuarios" | "avisos" | "reportes" | "perfil";
 
 export interface Avance {
   fecha: Timestamp;
@@ -41,7 +41,8 @@ export interface Report {
 
 export interface MaterialRequest {
   id: string;
-  reportId: string;
+  reportId?: string;
+  workNoticeId?: string;
   material: string;
   observation: string;
   requestedBy: string;
@@ -49,6 +50,18 @@ export interface MaterialRequest {
   createdAt: Timestamp | null;
   estimatedCost?: number;
   tipo?: "material" | "apoyo_externo";
+}
+
+export interface WorkNotice {
+  id: string;
+  place: string;
+  time: string;
+  activity: string;
+  materials?: string;
+  status?: "Cancelado";
+  createdBy: string;
+  createdByUid: string;
+  createdAt: Timestamp | null;
 }
 
 export interface AppUser {

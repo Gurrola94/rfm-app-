@@ -23,7 +23,7 @@ export function AdminMaterialHistoryScreen({ requests, onTab, tab }: {
 
   return (
     <>
-      <NavHeader title="Administracion" />
+      <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 py-5 scrollbar-hide">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#17c3ce]">Finanzas / Administración</p>
         <h1 className="text-[#0e1f4d] text-xl font-extrabold mt-1 mb-5">Historial de materiales</h1>
@@ -56,6 +56,7 @@ export function AdminMaterialHistoryScreen({ requests, onTab, tab }: {
                   {request.tipo === "apoyo_externo" && <span className="inline-block mb-1 text-[10px] font-extrabold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">Apoyo externo</span>}
                   <p className="text-[#0e1f4d] text-sm font-extrabold leading-snug">{request.material}</p>
                   <p className="text-slate-500 text-xs mt-1 leading-snug">{request.observation}</p>
+                  {request.workNoticeId && <p className="mt-1 text-[10px] font-extrabold text-cyan-700">Solicitud vinculada a un aviso general</p>}
                 </div>
                 <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-extrabold ${request.status === "Aprobada" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>
                   {request.status}

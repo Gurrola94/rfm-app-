@@ -5,7 +5,7 @@ import { PRIORITY_DOT, STATUS_BADGE } from "@/constants";
 import type { Category, MaterialRequest, Report, Tab } from "@/types";
 
 export function AdminScreen({
-  reports, requests, currentUserId, onTab, tab, onOpenFailures, onOpenMaterials, onOpenApoyos, onViewMyReports, onNewReport, onCancelReport,
+  reports, requests, currentUserId, onTab, tab, onOpenFailures, onOpenMaterials, onOpenApoyos, onViewMyReports, onNewReport, onCancelReport, onOpenNotices,
 }: {
   reports: Report[];
   requests: MaterialRequest[];
@@ -18,6 +18,7 @@ export function AdminScreen({
   onViewMyReports: () => void;
   onNewReport: (cat?: Category) => void;
   onCancelReport: (id: string) => void;
+  onOpenNotices: () => void;
 }) {
   const activeFailures = reports.filter((report) => report.status !== "Resuelto" && report.status !== "Cancelado").length;
   const pendingRequests = requests.filter((request) => request.status === "Pendiente de aprobación" && request.tipo !== "apoyo_externo");
@@ -31,7 +32,7 @@ export function AdminScreen({
 
   return (
     <>
-      <NavHeader title="Administracion" />
+      <NavHeader title="Administracion" onOpenNotices={onOpenNotices} />
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 py-5 scrollbar-hide">
         <div className="mb-5">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#17c3ce]">Panel de control</p>

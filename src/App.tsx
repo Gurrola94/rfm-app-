@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { signOut, User } from "firebase/auth";
-import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc, setDoc } from "firebase/firestore";
+import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc, setDoc, writeBatch } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
 import logoRfm from "@/assets/logo_buhsab.png";
 import { Shell } from "@/components/layout/Shell";
@@ -13,6 +13,7 @@ import { DetalleScreen } from "@/features/reportes/DetalleScreen";
 import { HistorialScreen } from "@/features/reportes/HistorialScreen";
 import { HomeScreen } from "@/features/reportes/HomeScreen";
 import { MantenimientoScreen } from "@/features/reportes/MantenimientoScreen";
+import { AvisosScreen } from "@/features/reportes/AvisosScreen";
 import { NuevaFallaScreen } from "@/features/reportes/NuevaFallaScreen";
 import { AdminMaterialHistoryScreen } from "@/features/material/AdminMaterialHistoryScreen";
 import { AdminMaterialScreen } from "@/features/material/AdminMaterialScreen";
@@ -23,7 +24,7 @@ import { UsuariosScreen } from "@/features/usuarios/UsuariosScreen";
 import { AdminScreen } from "@/features/admin/AdminScreen";
 import { useFirebaseSync } from "@/hooks/useFirebaseSync";
 import { useAndroidBackButton, useStatusBarStyle } from "@/hooks/useNative";
-import type { AppSpace, AppUser, Category, MaterialRequest, Report, Role, Screen, Tab } from "@/types";
+import type { AppSpace, AppUser, Category, MaterialRequest, Report, Role, Screen, Tab, WorkNotice } from "@/types";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -34,6 +35,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("home");
   const [reports, setReports] = useState<Report[]>(firebaseConfigured ? [] : DEMO_REPORTS);
   const [materialRequests, setMaterialRequests] = useState<MaterialRequest[]>(firebaseConfigured ? [] : DEMO_MATERIAL_REQUESTS);
+  const [workNotices, setWorkNotices] = useState<WorkNotice[]>([]);
   const [appUsers, setAppUsers] = useState<AppUser[]>(firebaseConfigured ? [] : DEMO_USERS);
   const [storedSpaces, setStoredSpaces] = useState<AppSpace[]>([]);
   const [sessionName, setSessionName] = useState("");
@@ -51,6 +53,7 @@ export default function App() {
     setAppUsers,
     setSpaces: setStoredSpaces,
     setMaterialRequests,
+    setWorkNotices,
     setReports,
     onSessionRestored: (u, r) => handleLogin(u, r),
   });
@@ -230,6 +233,135 @@ export default function App() {
     }
   }
 
+  async function handleCreateWorkNotice(notice: Pick<WorkNotice, "place" | "time" | "activity" | "materials">) {
+    if (role !== "tecnico" || !effectiveUser) {
+      throw new Error("Solo el técnico puede publicar avisos de trabajo.");
+    }
+
+    const requestedMaterials = notice.materials?.trim();
+    const cleanNotice = {
+      place: notice.place.trim(),
+      time: notice.time,
+      activity: notice.activity.trim(),
+      ...(requestedMaterials ? { materials: requestedMaterials } : {}),
+      createdBy: sessionName || effectiveUser.email || "Técnico",
+      createdByUid: effectiveUser.uid,
+    };
+
+    if (
+      !cleanNotice.place ||
+      !spaces.some((space) => space.name === cleanNotice.place) ||
+      !cleanNotice.time ||
+      !cleanNotice.activity
+    ) {
+      throw new Error(
+        "Selecciona un lugar registrado y completa la hora y el trabajo.",
+      );
+    }
+
+    if (firebaseConfigured) {
+      if (!db) throw new Error("Firestore no está disponible.");
+
+      const noticeRef = doc(collection(db, "workNotices"));
+      const batch = writeBatch(db);
+      batch.set(noticeRef, {
+        ...cleanNotice,
+        createdAt: serverTimestamp(),
+      });
+
+      if (requestedMaterials) {
+        const requestRef = doc(collection(db, "materialRequests"));
+        batch.set(requestRef, {
+          workNoticeId: noticeRef.id,
+          material: requestedMaterials,
+          observation: `Aviso de trabajo: ${cleanNotice.activity}. Lugar: ${cleanNotice.place}. Hora: ${cleanNotice.time}.`,
+          requestedBy: cleanNotice.createdBy,
+          status: "Pendiente de aprobación",
+          createdAt: serverTimestamp(),
+          tipo: "material",
+        });
+      }
+
+      await batch.commit();
+      return;
+    }
+
+    const noticeId = `demo-notice-${Date.now()}`;
+    setWorkNotices((current) => [
+      {
+        id: noticeId,
+        ...cleanNotice,
+        createdAt: null,
+      },
+      ...current,
+    ]);
+
+    if (requestedMaterials) {
+      setMaterialRequests((current) => [
+        {
+          id: `demo-material-${Date.now()}`,
+          workNoticeId: noticeId,
+          material: requestedMaterials,
+          observation: `Aviso de trabajo: ${cleanNotice.activity}. Lugar: ${cleanNotice.place}. Hora: ${cleanNotice.time}.`,
+          requestedBy: cleanNotice.createdBy,
+          status: "Pendiente de aprobación",
+          createdAt: null,
+          tipo: "material",
+        },
+        ...current,
+      ]);
+    }
+  }
+
+  async function handleCancelWorkNotice(id: string) {
+    const notice = workNotices.find((current) => current.id === id);
+    if (
+      role !== "tecnico" ||
+      !effectiveUser ||
+      !notice ||
+      notice.createdByUid !== effectiveUser.uid ||
+      notice.status === "Cancelado"
+    ) {
+      throw new Error("No tienes permiso para cancelar este aviso.");
+    }
+
+    const pendingRequests = materialRequests.filter(
+      (request) =>
+        request.workNoticeId === id &&
+        request.status === "Pendiente de aprobación",
+    );
+
+    if (firebaseConfigured) {
+      if (!db) throw new Error("Firestore no está disponible.");
+
+      const firestore = db;
+      const batch = writeBatch(firestore);
+      batch.update(doc(firestore, "workNotices", id), {
+        status: "Cancelado",
+      });
+      pendingRequests.forEach((request) => {
+        batch.update(doc(firestore, "materialRequests", request.id), {
+          status: "Cancelada",
+        });
+      });
+      await batch.commit();
+    }
+
+    setWorkNotices((current) =>
+      current.map((item) =>
+        item.id === id ? { ...item, status: "Cancelado" } : item,
+      ),
+    );
+    setMaterialRequests((current) =>
+      current.map((request) =>
+        request.workNoticeId === id &&
+        request.status === "Pendiente de aprobación"
+          ? { ...request, status: "Cancelada" }
+          : request,
+      ),
+    );
+  }
+
   async function handleAddTechnician(email: string, temporaryPassword: string, role: "tecnico" | "admin") {
     const newUser: AppUser = {
       id: `user-${Date.now()}`,
@@ -317,10 +449,16 @@ export default function App() {
     setScreen({ name: "usuarios-list", role: listRole });
   }
 
+  function handleOpenNotices() {
+    setTab("home");
+    setScreen({ name: "avisos" });
+  }
+
   function handleTab(t: Tab) {
     setTab(t);
     if (t === "home") setScreen(role === "tecnico" ? { name: "mantenimiento" } : role === "admin" ? { name: "admin" } : { name: "home" });
     else if (t === "usuarios" && role === "admin") setScreen({ name: "gestion" });
+    else if (t === "avisos" && role === "tecnico") setScreen({ name: "avisos" });
     else if (t === "reportes") setScreen({ name: "historial" });
     else if (t === "perfil") setScreen({ name: "perfil" });
   }
@@ -350,6 +488,7 @@ export default function App() {
         return true;
       case "gestion":
       case "espacios":
+      case "avisos":
       case "historial":
       case "perfil":
         handleTab("home");
@@ -406,6 +545,7 @@ export default function App() {
           user={effectiveUser} role={role} reports={roleVisibleReports}
           onNewReport={(cat) => setScreen({ name: "nueva", preCategory: cat })}
           onCancelReport={role === "docente" ? handleCancelReportByTeacher : undefined}
+          onOpenNotices={handleOpenNotices}
           onTab={handleTab} tab={tab}
         />
       )}
@@ -426,7 +566,22 @@ export default function App() {
         <MantenimientoScreen
           reports={reports}
           onDetail={(id) => setScreen({ name: "detalle", reportId: id, returnTo: "mantenimiento" })}
-          onTab={handleTab} tab={tab}
+          onTab={handleTab} tab={tab} technician
+        />
+      )}
+
+      {screen.name === "avisos" && effectiveUser && (
+        <AvisosScreen
+          notices={workNotices}
+          requests={materialRequests}
+          spaces={spaces.map((space) => space.name)}
+          role={role}
+          currentUserId={effectiveUser.uid}
+          onCreateNotice={handleCreateWorkNotice}
+          onCancelNotice={handleCancelWorkNotice}
+          onBack={() => handleTab("home")}
+          onTab={handleTab}
+          tab={tab}
         />
       )}
 
@@ -546,6 +701,7 @@ export default function App() {
           onViewMyReports={() => setScreen({ name: "admin-mis-reportes" })}
           onNewReport={(cat) => setScreen({ name: "nueva", preCategory: cat, returnTo: "admin" })}
           onCancelReport={(id) => void handleCancelReportByAdmin(id)}
+          onOpenNotices={handleOpenNotices}
         />
       )}
     </Shell>

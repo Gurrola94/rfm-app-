@@ -21,6 +21,7 @@ import type {
   Report,
   Role,
   Screen,
+  WorkNotice,
 } from "@/types";
 
 interface Setters {
@@ -33,6 +34,7 @@ interface Setters {
   setAppUsers: Dispatch<SetStateAction<AppUser[]>>;
   setSpaces: Dispatch<SetStateAction<AppSpace[]>>;
   setMaterialRequests: Dispatch<SetStateAction<MaterialRequest[]>>;
+  setWorkNotices: Dispatch<SetStateAction<WorkNotice[]>>;
   setReports: Dispatch<SetStateAction<Report[]>>;
   onSessionRestored: (user: User, role: Role) => void;
 }
@@ -51,6 +53,7 @@ export function useFirebaseSync({
   setAppUsers,
   setSpaces,
   setMaterialRequests,
+  setWorkNotices,
   setReports,
   onSessionRestored,
 }: Setters) {
@@ -229,6 +232,39 @@ export function useFirebaseSync({
       }
     );
   }, [user, setMaterialRequests]);
+
+  // Avisos generales de trabajo.
+  useEffect(() => {
+    const d = db;
+
+    if (!firebaseConfigured || !d || !user) {
+      setWorkNotices([]);
+      return;
+    }
+
+    const q = query(
+      collection(d, "workNotices"),
+      orderBy("createdAt", "desc")
+    );
+
+    return onSnapshot(
+      q,
+      (snap) => {
+        setWorkNotices(
+          snap.docs.map(
+            (noticeDoc) =>
+              ({
+                id: noticeDoc.id,
+                ...noticeDoc.data(),
+              }) as WorkNotice
+          )
+        );
+      },
+      (error) => {
+        console.error("Error al cargar avisos de trabajo:", error.code, error.message);
+      }
+    );
+  }, [user, setWorkNotices]);
 
   // Reportes.
   useEffect(() => {

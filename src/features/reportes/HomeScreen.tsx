@@ -5,12 +5,14 @@ import { TabBar } from "@/components/layout/TabBar";
 import { CATEGORIES, CAT_ICON, PRIORITY_DOT, STATUS_BADGE } from "@/constants";
 import type { Category, Report, Role, Tab } from "@/types";
 
+// PANTALLA PRINCIPAL DE DOCENTE
 export function HomeScreen({
-  user, role, reports, onNewReport, onTab, tab, onCancelReport,
+  user, role, reports, onNewReport, onTab, tab, onCancelReport, onOpenNotices,
 }: {
   user: User; role: Role; reports: Report[];
   onNewReport: (cat?: Category) => void;
   onCancelReport?: (id: string) => Promise<void>;
+  onOpenNotices: () => void;
   onTab: (t: Tab) => void; tab: Tab;
 }) {
   const myReports = reports.filter((r) => r.reportedByUid === user.uid && r.status !== "Cancelado").slice(0, 3);
@@ -36,7 +38,7 @@ export function HomeScreen({
 
   return (
     <>
-      <NavHeader title="Docente" />
+      <NavHeader onOpenNotices={onOpenNotices} />
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] scrollbar-hide">
         <div className="px-4 pt-5 pb-4 space-y-4">
           <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">

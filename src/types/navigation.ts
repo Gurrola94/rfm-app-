@@ -7,6 +7,7 @@ export type Screen =
   | { name: "mantenimiento" }
   | { name: "detalle"; reportId: string; returnTo: "mantenimiento" | "admin-fallas" | "historial" | "admin" | "admin-mis-reportes" }
   | { name: "historial" }
+  | { name: "avisos" }
   | { name: "perfil" }
   | { name: "admin" }
   | { name: "admin-mis-reportes" }

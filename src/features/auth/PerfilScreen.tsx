@@ -10,7 +10,7 @@ export function PerfilScreen({ user, role, onLogout, onTab, tab }: {
   const name = user.displayName || user.email?.split("@")[0] || "Usuario";
   return (
     <>
-      <NavHeader title={role === "admin" ? "Administracion" : role === "tecnico" ? "Tecnico" : "Docente"} />
+      <NavHeader/>
       <div className="flex-1 flex flex-col items-center bg-[#f4f6fb] px-5 pt-8 pb-4 overflow-y-auto scrollbar-hide">
         <img src={logoRfm} alt="BUHSAB" className="w-20 h-20 object-contain mb-3" />
         <p className="text-[#0e1f4d] text-lg font-extrabold">{name}</p>
@@ -33,7 +33,12 @@ export function PerfilScreen({ user, role, onLogout, onTab, tab }: {
           Cerrar sesión
         </button>
       </div>
-      <TabBar active={tab} onChange={onTab} admin={role === "admin"} />
+      <TabBar
+        active={tab}
+        onChange={onTab}
+        admin={role === "admin"}
+        technician={role === "tecnico"}
+      />
     </>
   );
 }

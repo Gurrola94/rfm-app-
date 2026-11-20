@@ -69,7 +69,7 @@ export function UsuariosListaScreen({ role, users, currentUserId, onDeleteUser, 
 
   return (
     <>
-      <NavHeader title="Administracion" />
+      <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 py-5 scrollbar-hide">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#17c3ce]">Directorio</p>
         <h1 className="text-[#0e1f4d] text-xl font-extrabold mt-1 mb-5">{label}</h1>

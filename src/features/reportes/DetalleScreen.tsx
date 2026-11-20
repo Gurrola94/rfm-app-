@@ -205,7 +205,7 @@ export function DetalleScreen({
 
   return (
     <>
-      <NavHeader title={viewerRole === "admin" ? "Administracion" : viewerRole === "tecnico" ? "Tecnico" : "Docente"} />
+      <NavHeader/>
       <div className="flex-none bg-white px-5 py-2.5 border-b border-gray-100">
       </div>
       <div className="flex-1 overflow-y-auto bg-white px-5 py-4 space-y-4 scrollbar-hide">
@@ -483,7 +483,12 @@ export function DetalleScreen({
           {saving ? "Guardando..." : "Marcar como resuelto"}
         </button>
       </div>}
-      <TabBar active={tab} onChange={onTab} admin={viewerRole === "admin"} />
+      <TabBar
+        active={tab}
+        onChange={onTab}
+        admin={viewerRole === "admin"}
+        technician={viewerRole === "tecnico"}
+      />
     </>
   );
 }

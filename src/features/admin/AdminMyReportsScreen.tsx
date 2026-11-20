@@ -46,7 +46,7 @@ export function AdminMyReportsScreen({
 
   return (
     <>
-      <NavHeader title="Administracion" />
+      <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 pt-5 pb-4 scrollbar-hide">
         <h1 className="mb-3 text-base font-extrabold text-[#0e1f4d]">Mis reportes</h1>
         <div className="space-y-2">

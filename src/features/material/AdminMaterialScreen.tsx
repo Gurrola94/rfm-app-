@@ -18,7 +18,7 @@ export function AdminMaterialScreen({
 
   return (
     <>
-      <NavHeader title="Administracion" />
+      <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 py-5 scrollbar-hide">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#17c3ce]">Finanzas / Administración</p>
         <h1 className="text-[#0e1f4d] text-xl font-extrabold mt-1 mb-5">{kind === "apoyo_externo" ? "Apoyo externo pendiente" : "Material pendiente"}</h1>
@@ -31,6 +31,7 @@ export function AdminMaterialScreen({
                   {request.tipo === "apoyo_externo" && <span className="inline-block mb-1 text-[10px] font-extrabold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">Apoyo externo</span>}
                   <p className="text-[#0e1f4d] text-sm font-extrabold leading-snug">{request.material}</p>
                   <p className="text-slate-500 text-xs mt-1 leading-snug">{request.observation}</p>
+                  {request.workNoticeId && <p className="mt-1 text-[10px] font-extrabold text-cyan-700">Solicitud vinculada a un aviso general</p>}
                   {request.tipo !== "apoyo_externo" && <p className="text-emerald-700 text-xs font-extrabold mt-2">Costo aproximado: ${(request.estimatedCost ?? 0).toLocaleString("es-MX", { minimumFractionDigits: 2 })}</p>}
                   <p className="text-slate-400 text-[10px] font-bold mt-2">Solicitado por {request.requestedBy} · {timeAgo(request.createdAt)}</p>
                 </div>
