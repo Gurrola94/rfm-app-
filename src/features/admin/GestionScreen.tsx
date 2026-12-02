@@ -25,25 +25,43 @@ export function GestionScreen({
           <button
             type="button"
             onClick={onOpenUsers}
-            className="w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-[#17c3ce]/60"
+            className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-[#17c3ce]/60"
           >
-            <span className="block text-base font-extrabold text-[#0e1f4d]">
-              Usuarios
+            <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#e6fafc] text-[#0e1f4d]">
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="8" r="3" />
+                <path d="M3 20v-1a6 6 0 0 1 12 0v1" />
+                <path d="M17 11a3 3 0 1 0-1-5.8" />
+                <path d="M21 20v-1a6 6 0 0 0-4-5.7" />
+              </svg>
             </span>
-            <span className="mt-1 block text-xs text-slate-500">
-              Administra los usuarios y sus roles
+            <span>
+              <span className="block text-base font-extrabold text-[#0e1f4d]">
+                Usuarios
+              </span>
+              <span className="mt-1 block text-xs text-slate-500">
+                Administra los usuarios y sus roles
+              </span>
             </span>
           </button>
           <button
             type="button"
             onClick={onOpenSpaces}
-            className="w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-[#17c3ce]/60"
+            className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-[#17c3ce]/60"
           >
-            <span className="block text-base font-extrabold text-[#0e1f4d]">
-              Espacios
+            <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#e6fafc] text-[#0e1f4d]">
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4" />
+                <path d="M9 9h.01M15 9h.01M9 12h.01M15 12h.01" />
+              </svg>
             </span>
-            <span className="mt-1 block text-xs text-slate-500">
-              Administra los espacios de la institución
+            <span>
+              <span className="block text-base font-extrabold text-[#0e1f4d]">
+                Espacios
+              </span>
+              <span className="mt-1 block text-xs text-slate-500">
+                Administra los espacios de la institución
+              </span>
             </span>
           </button>
         </div>

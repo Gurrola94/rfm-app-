@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { signOut, User } from "firebase/auth";
-import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc, setDoc, writeBatch } from "firebase/firestore";
+import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc, setDoc } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
 import { registerDeviceToken } from "@/lib/notifications";
 import logoRfm from "@/assets/logo_buhsab.png";
@@ -297,39 +297,17 @@ export default function App() {
       throw new Error("No tienes permiso para cancelar este aviso.");
     }
 
-    const pendingRequests = materialRequests.filter(
-      (request) =>
-        request.workNoticeId === id &&
-        request.status === "Pendiente de aprobación",
-    );
-
     if (firebaseConfigured) {
       if (!db) throw new Error("Firestore no está disponible.");
 
-      const firestore = db;
-      const batch = writeBatch(firestore);
-      batch.update(doc(firestore, "workNotices", id), {
+      await updateDoc(doc(db, "workNotices", id), {
         status: "Cancelado",
       });
-      pendingRequests.forEach((request) => {
-        batch.update(doc(firestore, "materialRequests", request.id), {
-          status: "Cancelada",
-        });
-      });
-      await batch.commit();
     }
 
     setWorkNotices((current) =>
       current.map((item) =>
         item.id === id ? { ...item, status: "Cancelado" } : item,
-      ),
-    );
-    setMaterialRequests((current) =>
-      current.map((request) =>
-        request.workNoticeId === id &&
-        request.status === "Pendiente de aprobación"
-          ? { ...request, status: "Cancelada" }
-          : request,
       ),
     );
   }
@@ -545,8 +523,6 @@ export default function App() {
       {screen.name === "avisos" && effectiveUser && (
         <AvisosScreen
           notices={workNotices}
-          requests={materialRequests}
-          spaces={spaces.map((space) => space.name)}
           role={role}
           currentUserId={effectiveUser.uid}
           onCreateNotice={handleCreateWorkNotice}
@@ -558,19 +534,19 @@ export default function App() {
       )}
 
       {screen.name === "admin-fallas" && (
-        <MantenimientoScreen reports={reports} onDetail={(id) => setScreen({ name: "detalle", reportId: id, returnTo: "admin-fallas" })} onTab={handleTab} tab={tab} readOnly title="Administracion" admin />
+        <MantenimientoScreen reports={reports} onDetail={(id) => setScreen({ name: "detalle", reportId: id, returnTo: "admin-fallas" })} onTab={handleTab} tab={tab} readOnly admin />
       )}
 
       {screen.name === "admin-materiales" && (
-        <AdminMaterialScreen requests={materialRequests} onRequestStatus={(id, status) => void handleRequestStatus(id, status)} onViewHistory={() => setScreen({ name: "admin-materiales-historial" })} onTab={handleTab} tab={tab} />
+        <AdminMaterialScreen requests={materialRequests} onRequestStatus={(id, status) => void handleRequestStatus(id, status)} onViewHistory={() => setScreen({ name: "admin-materiales-historial", kind: "material" })} onTab={handleTab} tab={tab} />
       )}
 
       {screen.name === "admin-apoyos" && (
-        <AdminMaterialScreen kind="apoyo_externo" requests={materialRequests} onRequestStatus={(id, status) => void handleRequestStatus(id, status)} onViewHistory={() => setScreen({ name: "admin-materiales-historial" })} onTab={handleTab} tab={tab} />
+        <AdminMaterialScreen kind="apoyo_externo" requests={materialRequests} onRequestStatus={(id, status) => void handleRequestStatus(id, status)} onViewHistory={() => setScreen({ name: "admin-materiales-historial", kind: "apoyo_externo" })} onTab={handleTab} tab={tab} />
       )}
 
       {screen.name === "admin-materiales-historial" && (
-        <AdminMaterialHistoryScreen requests={materialRequests} onTab={handleTab} tab={tab} />
+        <AdminMaterialHistoryScreen kind={screen.kind} requests={materialRequests} onTab={handleTab} tab={tab} />
       )}
 
       {screen.name === "detalle" && selectedReport && (
@@ -642,7 +618,7 @@ export default function App() {
           tab={tab}
         />
       )}
-x
+
 
       {screen.name === "usuarios-list" && (
         <UsuariosListaScreen

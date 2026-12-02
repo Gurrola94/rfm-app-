@@ -32,7 +32,7 @@ export function AdminScreen({
 
   return (
     <>
-      <NavHeader title="Administracion" onOpenNotices={onOpenNotices} />
+      <NavHeader onOpenNotices={onOpenNotices} />
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 py-5 scrollbar-hide">
         <div className="mb-5">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#17c3ce]">Panel de control</p>

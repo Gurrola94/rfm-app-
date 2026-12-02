@@ -14,7 +14,7 @@ export type Screen =
   | { name: "admin-fallas" }
   | { name: "admin-materiales" }
   | { name: "admin-apoyos" }
-  | { name: "admin-materiales-historial" }
+  | { name: "admin-materiales-historial"; kind: "material" | "apoyo_externo" }
   | { name: "gestion" }
   | { name: "usuarios" }
   | { name: "espacios" }

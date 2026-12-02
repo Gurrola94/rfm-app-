@@ -4,14 +4,20 @@ import { TabBar } from "@/components/layout/TabBar";
 import type { MaterialRequest, Tab } from "@/types";
 import { formatDateTime } from "@/utils/format";
 
-export function AdminMaterialHistoryScreen({ requests, onTab, tab }: {
+export function AdminMaterialHistoryScreen({ requests, onTab, tab, kind }: {
   requests: MaterialRequest[];
   onTab: (t: Tab) => void;
   tab: Tab;
+  kind: "material" | "apoyo_externo";
 }) {
   const [statusFilter, setStatusFilter] = useState<"Todas" | "Aprobada" | "Rechazada">("Todas");
   const [dateFilter, setDateFilter] = useState("");
-  const history = requests.filter((request) => request.status === "Aprobada" || request.status === "Rechazada");
+  const history = requests.filter((request) =>
+    (request.status === "Aprobada" || request.status === "Rechazada") &&
+    (kind === "apoyo_externo"
+      ? request.tipo === "apoyo_externo"
+      : request.tipo !== "apoyo_externo"),
+  );
   const filteredRequests = history.filter((request) => {
     const matchesStatus = statusFilter === "Todas" || request.status === statusFilter;
     const requestDate = request.createdAt?.toDate();
@@ -26,7 +32,9 @@ export function AdminMaterialHistoryScreen({ requests, onTab, tab }: {
       <NavHeader/>
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 py-5 scrollbar-hide">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#17c3ce]">Finanzas / Administración</p>
-        <h1 className="text-[#0e1f4d] text-xl font-extrabold mt-1 mb-5">Historial de materiales</h1>
+        <h1 className="text-[#0e1f4d] text-xl font-extrabold mt-1 mb-5">
+          {kind === "apoyo_externo" ? "Historial de apoyo externo" : "Historial de materiales"}
+        </h1>
 
         <div className="mb-4 rounded-2xl bg-white border border-slate-200 p-3 space-y-3">
           <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
@@ -66,7 +74,7 @@ export function AdminMaterialHistoryScreen({ requests, onTab, tab }: {
               <p className="text-slate-400 text-[10px] font-bold mt-2">Solicitado por {request.requestedBy} · {formatDateTime(request.createdAt)}</p>
             </div>
           ))}
-          {filteredRequests.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-400">No hay materiales para estos filtros</div>}
+          {filteredRequests.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-400">No hay {kind === "apoyo_externo" ? "apoyos externos" : "materiales"} para estos filtros</div>}
         </div>
       </div>
       <TabBar active={tab} onChange={onTab} admin />
