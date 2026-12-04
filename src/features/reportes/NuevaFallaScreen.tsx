@@ -1,23 +1,18 @@
 import type { User } from "firebase/auth";
-  import { useState, useEffect } from "react";
+import { useState, useEffect, type ChangeEvent } from "react";
+import { httpsCallable } from "firebase/functions";
 import {
-  collection,
-  addDoc,
   doc,
-  updateDoc,
-  serverTimestamp,
-  deleteDoc,
-  setDoc,
-  writeBatch,
   Timestamp,
+  updateDoc,
 } from "firebase/firestore";
 
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
-import { db, storage } from "@/lib/firebase";
-  import { NavHeader } from "@/components/layout/NavHeader";
-  import { CATEGORIES, PRIORITY_LABELS } from "@/constants";
-  import type { Category, Priority, Report, Role } from "@/types";
-  
+import { getDownloadURL, ref, uploadString } from "firebase/storage";
+import { db, functions, storage } from "@/lib/firebase";
+import { compressImage } from "@/utils/image";
+import { NavHeader } from "@/components/layout/NavHeader";
+import { CATEGORIES, PRIORITY_LABELS } from "@/constants";
+import type { Category, Priority, Report, Role } from "@/types";
 
   const AULAS = Array.from(
     { length: 16 },
@@ -40,6 +35,8 @@ import { db, storage } from "@/lib/firebase";
   ];
 
   type LocationTab = "aulas" | "areas" | "otro";
+  // Número máximo de fotos que se pueden adjuntar a un reporte.
+  const MAX_REPORT_PHOTOS = 3;
 
   export function NuevaFallaScreen({
     user,
@@ -73,27 +70,53 @@ import { db, storage } from "@/lib/firebase";
 
     const [sending, setSending] = useState(false);
     const [sent, setSent] = useState(false);
-    // Foto adjunta al reporte.
-    const [photo, setPhoto] = useState<File | null>(null);
-    const [photoPreview, setPhotoPreview] = useState("");
+    const [photos, setPhotos] = useState<File[]>([]);
+    const [photoPreviews, setPhotoPreviews] = useState<Map<File, string>>(
+      () => new Map(),
+    );
 
     // Estados del nuevo selector de ubicación.
     const [locationOpen, setLocationOpen] = useState(false);
     const [locationTab, setLocationTab] = useState<LocationTab>("aulas");
     const [otherLocation, setOtherLocation] = useState("");
     useEffect(() => {
-      if (!photo) {
-        setPhotoPreview("");
-        return;
-      }
-
-      const previewUrl = URL.createObjectURL(photo);
-      setPhotoPreview(previewUrl);
+      const previewUrls = new Map(
+        photos.map((photo) => [photo, URL.createObjectURL(photo)] as const),
+      );
+      setPhotoPreviews(previewUrls);
 
       return () => {
-        URL.revokeObjectURL(previewUrl);
+        previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
       };
-    }, [photo]);
+    }, [photos]);
+
+    function handlePhotoSelection(event: ChangeEvent<HTMLInputElement>) {
+      const selectedFiles = Array.from(event.currentTarget.files ?? []);
+      event.currentTarget.value = "";
+
+      if (selectedFiles.length === 0) return;
+
+      const imageFiles = selectedFiles.filter((file) =>
+        file.type.startsWith("image/"),
+      );
+      if (imageFiles.length !== selectedFiles.length) {
+        alert("Solo puedes seleccionar archivos de imagen.");
+      }
+
+      const remainingSlots = MAX_REPORT_PHOTOS - photos.length;
+      if (imageFiles.length > remainingSlots) {
+        alert(
+          remainingSlots === 0
+            ? `Ya alcanzaste el máximo de ${MAX_REPORT_PHOTOS} fotos.`
+            : `Solo puedes adjuntar hasta ${MAX_REPORT_PHOTOS} fotos. Se agregarán las primeras ${remainingSlots} válidas.`,
+        );
+      }
+
+      setPhotos((current) => [
+        ...current,
+        ...imageFiles.slice(0, remainingSlots),
+      ]);
+    }
 
     // Permite cerrar el selector con la tecla Escape.
     useEffect(() => {
@@ -158,6 +181,10 @@ import { db, storage } from "@/lib/firebase";
       // Modo de demostración.
       if (demoMode) {
         try {
+          const compressedPhotos: string[] = [];
+          for (const photo of photos) {
+            compressedPhotos.push(await compressImage(photo, 1200, 0.75));
+          }
           onDemoAdd?.({
             id: `demo-${Date.now()}`,
             folio: nextFolio,
@@ -171,10 +198,11 @@ import { db, storage } from "@/lib/firebase";
             reportedByUid: user.uid || "demo",
             role,
             createdAt: Timestamp.now(),
+            ...(compressedPhotos.length > 0 ? { fotos: compressedPhotos } : {}),
           });
 
-          setSent(true);
-          setTimeout(onBack, 1500);
+              setSent(true);
+              setTimeout(onBack, 1500);
         } catch (err) {
           console.error("Error al crear el reporte de demostración:", err);
           alert("No se pudo crear el reporte de demostración.");
@@ -185,6 +213,7 @@ import { db, storage } from "@/lib/firebase";
         return;
       }
 
+      let createdReport: { folio: string; reportId: string } | null = null;
       try {
         if (!db) {
           throw new Error("Firebase no está configurado.");
@@ -192,55 +221,60 @@ import { db, storage } from "@/lib/firebase";
 
         if (role !== "docente" && role !== "admin") {
           throw new Error("No tienes permisos para crear reportes.");
-            }
-    const reporteRef = await addDoc(collection(db, "reports"), {
-      folio: nextFolio,
-      category,
-      priority,
-      salon: salon.trim(),
-      elemento: elemento.trim(),
-      description: description.trim(),
-      status: "Pendiente",
-      reportedBy,
-      reportedByUid: user.uid,
-      role,
-      createdAt: serverTimestamp(),
-    });
-
-    console.log("Reporte creado correctamente:", reporteRef.id);
-
-// Si se adjuntó una fotografía, subirla a Firebase Storage.
-    if (photo) {
-      try {
-        if (!storage) {
-          throw new Error("Firebase Storage no está configurado.");
         }
 
-        const photoRef = ref(
-          storage,
-          `reportes/${user.uid}/${reporteRef.id}_${Date.now()}`
+        if (!functions) {
+          throw new Error("Firebase Functions no está configurado.");
+        }
+
+        const createReport = httpsCallable<
+          {
+            category: Category;
+            priority: Priority;
+            salon: string;
+            elemento: string;
+            description: string;
+          },
+          { success: boolean; folio: string; reportId: string }
+        >(functions, "crearReporte");
+        const { data } = await createReport({
+          category,
+          priority,
+          salon: salon.trim(),
+          elemento: elemento.trim(),
+          description: description.trim(),
+        });
+        createdReport = data;
+        const reporteRef = doc(db, "reports", createdReport.reportId);
+
+        if (photos.length > 0) {
+          if (!storage) {
+            throw new Error("Firebase Storage no está configurado.");
+          }
+
+          const fotoUrls: string[] = [];
+          for (const [index, photo] of photos.entries()) {
+            const compressedPhoto = await compressImage(photo, 1200, 0.75);
+            const photoRef = ref(
+              storage,
+              `reportes/${user.uid}/${reporteRef.id}_${index + 1}.jpg`,
+            );
+            await uploadString(photoRef, compressedPhoto, "data_url");
+            fotoUrls.push(await getDownloadURL(photoRef));
+          }
+
+          await updateDoc(reporteRef, { fotos: fotoUrls });
+        }
+
+        console.log(
+          "Reporte creado correctamente:",
+          createdReport.reportId,
+          "Folio:",
+          createdReport.folio,
         );
 
-        await uploadBytes(photoRef, photo);
-
-        const fotoUrl = await getDownloadURL(photoRef);
-
-        await updateDoc(reporteRef, {
-          fotos: [fotoUrl],
-        });
-
-        console.log("Fotografía guardada correctamente.");
-    } catch (photoError: any) {
-      console.error("Error al guardar la fotografía:", photoError);
-
-      alert(
-        `Error al guardar la fotografía:\n${photoError.code || ""}\n${photoError.message || photoError}`
-      );
-    }
-    }
-
-    setSent(true);
-    setTimeout(onBack, 1500);
+        setSent(true);
+        setTimeout(onBack, 1500);
       } catch (err) {
         console.error("Error al enviar el reporte:", err);
 
@@ -249,7 +283,15 @@ import { db, storage } from "@/lib/firebase";
             ? err.message
             : "Ocurrió un error inesperado.";
 
-        alert(`No se pudo enviar el reporte: ${mensaje}`);
+        if (createdReport) {
+          alert(
+            `El reporte con folio ${createdReport.folio} se creó, pero no se pudieron guardar sus fotos: ${mensaje}`,
+          );
+          setSent(true);
+          setTimeout(onBack, 1500);
+        } else {
+          alert(`No se pudo enviar el reporte: ${mensaje}`);
+        }
       } finally {
         setSending(false);
       }
@@ -273,8 +315,8 @@ import { db, storage } from "@/lib/firebase";
     return (
       <>
         <NavHeader/>
-        <div className="flex-1 overflow-y-auto bg-[#f3f6fb] px-5 py-6 scrollbar-hide">
-          <div className="flex h-full flex-col justify-center">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[#f3f6fb] px-5 py-6 scrollbar-hide">
+          <div className="flex min-h-full flex-col justify-center">
             <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-[0_18px_45px_rgba(15,23,42,0.08)] space-y-5">
               <h2 className="text-[#0B1942] text-base font-extrabold">
                 ¿Dónde está el problema?
@@ -389,57 +431,70 @@ import { db, storage } from "@/lib/firebase";
                 </div>
               </div>
 
-        {/* FOTO DEL REPORTE */}
+        {/* FOTOS DEL REPORTE */}
         <div>
           <p className="text-[#0B1942] text-xs font-bold mb-2">
-            Fotografía (opcional):
+            Fotografías (opcional):
           </p>
 
           <label className="flex w-full cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-100 px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-slate-200">
-            + Tomar foto o elegir de galería
-
+            + Agregar fotos
             <input
               type="file"
               accept="image/*"
-              capture="environment"
+              multiple
               className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-
-                if (!file) return;
-
-                if (!file.type.startsWith("image/")) {
-                  alert("Selecciona un archivo de imagen.");
-                  e.target.value = "";
-                  return;
-                }
-
-                if (file.size > 5 * 1024 * 1024) {
-                  alert("La fotografía no debe superar los 5 MB.");
-                  e.target.value = "";
-                  return;
-                }
-
-                setPhoto(file);
-              }}
+              onChange={handlePhotoSelection}
             />
           </label>
+          <p className="mt-2 text-xs font-semibold text-slate-500">
+            {photos.length} / {MAX_REPORT_PHOTOS} fotos seleccionadas
+          </p>
+          <p className="mt-1 text-[10px] text-slate-400">
+            Las fotos se comprimen automáticamente antes de subirse.
+          </p>
 
-          {photoPreview && (
-            <div className="mt-3">
-              <img
-                src={photoPreview}
-                alt="Vista previa de la fotografía"
-                className="h-40 w-full rounded-xl object-cover"
-              />
+          {photos.length > 0 && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {photos.map((photo, index) => {
+                const preview = photoPreviews.get(photo);
+                if (!preview) return null;
 
-              <button
-                type="button"
-                onClick={() => setPhoto(null)}
-                className="mt-2 text-xs font-bold text-red-600"
-              >
-                Quitar fotografía
-              </button>
+                return (
+                  <div key={`${photo.name}-${index}`} className="relative">
+                    <img
+                      src={preview}
+                      alt={`Vista previa de foto ${index + 1}`}
+                      className="h-32 w-full rounded-xl object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotos((current) =>
+                          current.filter(
+                            (_, photoIndex) => photoIndex !== index,
+                          ),
+                        )
+                      }
+                      aria-label={`Quitar foto ${index + 1}`}
+                      className="absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white shadow-sm transition hover:bg-black/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      >
+                        <path d="m18 6-12 12M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

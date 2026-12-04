@@ -187,7 +187,13 @@ export const crearReporte = onCall(
     const userRef = db.collection("users").doc(uid);
     const userSnap = await userRef.get();
 
-    if (!userSnap.exists || userSnap.data()?.role !== "docente") {
+    const role = userSnap.data()?.role;
+
+    if (
+      !userSnap.exists ||
+      typeof role !== "string" ||
+      !["docente", "admin"].includes(role)
+    ) {
       throw new HttpsError(
         "permission-denied",
         "No tienes permiso para crear reportes.",
@@ -233,10 +239,22 @@ export const crearReporte = onCall(
 
     const folio = await db.runTransaction(async (transaction) => {
       const counterSnap = await transaction.get(counterRef);
-
-      const last = counterSnap.exists ?
+      const counterLast = counterSnap.exists ?
         Number(counterSnap.data()?.last ?? 0) :
         0;
+      const existingReports = await transaction.get(
+        db.collection("reports"),
+      );
+      const highestExistingFolio = existingReports.docs.reduce(
+        (highest, report) => {
+          const existingFolio = Number(report.get("folio"));
+          return Number.isSafeInteger(existingFolio) && existingFolio > highest ?
+            existingFolio :
+            highest;
+        },
+        0,
+      );
+      const last = Math.max(counterLast, highestExistingFolio);
 
       if (!Number.isSafeInteger(last) || last < 0) {
         throw new HttpsError(
@@ -262,7 +280,7 @@ export const crearReporte = onCall(
           auth.token.email?.split("@")[0] ||
           "Usuario",
         reportedByUid: uid,
-        role: "docente",
+        role,
         createdAt: FieldValue.serverTimestamp(),
       });
 

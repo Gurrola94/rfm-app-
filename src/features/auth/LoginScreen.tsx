@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
   signOut,
   type User,
 } from "firebase/auth";
@@ -176,34 +175,8 @@ export function LoginScreen({
     }
   }
 
-  // Envía un correo para restablecer la contraseña.
-  async function handlePasswordReset() {
-    setError("");
-
-    if (!firebaseConfigured || !auth) {
-      setError("Firebase no está configurado.");
-      return;
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail) {
-      setError("Solicita apoyo al administrador.");
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      await sendPasswordResetEmail(auth, normalizedEmail);
-      setError(
-        "Si la cuenta existe, recibirás instrucciones para restablecer tu contraseña."
-      );
-    } catch (err: unknown) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
+  function handlePasswordReset() {
+    setError("Solicita apoyo al administrador.");
   }
 
   return (

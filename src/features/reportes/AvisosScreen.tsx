@@ -57,13 +57,15 @@ export function AvisosScreen({
   const [confirmNoticeId, setConfirmNoticeId] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState("")
-  const visibleNotices = (
-    role === "tecnico"
-      ? notices.filter((notice) => notice.createdByUid === currentUserId)
-      : notices
-  ).sort(
-    (a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0),
-  )
+  const visibleNotices = notices
+    .filter((notice) =>
+      role === "tecnico"
+        ? notice.createdByUid === currentUserId
+        : notice.status !== "Cancelado",
+    )
+    .sort(
+      (a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0),
+    )
   const displayedNotices =
     role === "tecnico" && !showAll ? visibleNotices.slice(0, 3) : visibleNotices
   const noticeToCancel = visibleNotices.find(
