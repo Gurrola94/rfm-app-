@@ -47,6 +47,7 @@ export interface MaterialRequest {
   material: string;
   observation: string;
   requestedBy: string;
+  requestedByUid?: string;
   status: "Pendiente de aprobación" | "Aprobada" | "Rechazada" | "Cancelada";
   createdAt: Timestamp | null;
   estimatedCost?: number;

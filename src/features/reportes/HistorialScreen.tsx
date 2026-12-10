@@ -10,12 +10,14 @@ import {
 } from "@/constants";
 import type { MaterialRequest, Priority, Report, Role, Tab } from "@/types";
 import { formatDateTime } from "@/utils/format";
+import * as XLSX from "xlsx";
 
 type HistoryStatus = Extract<
   Report["status"],
   "Resuelto" | "En proceso" | "Pendiente"
 >;
 type DateFilterMode = "" | "day" | "month";
+type ExportPeriod = "currentMonth" | "previousMonth" | "currentYear" | "all";
 
 const MONTHS = Array.from({ length: 12 }, (_, month) =>
   new Date(2024, month, 1).toLocaleDateString("es-MX", { month: "long" }),
@@ -56,6 +58,252 @@ export function HistorialScreen({
   const [confirmReport, setConfirmReport] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  // VERIFICAR SI UNA FECHA PERTENECE AL PERIODO SELECCIONADO
+  function isWithinExportPeriod(
+    timestamp: Timestamp | null,
+    period: ExportPeriod,
+  ) {
+    if (period === "all") return true;
+    if (!timestamp) return false;
+
+    const date = timestamp.toDate();
+    const now = new Date();
+
+    if (period === "currentMonth") {
+      return (
+        date.getMonth() === now.getMonth() &&
+        date.getFullYear() === now.getFullYear()
+      );
+    }
+
+    if (period === "previousMonth") {
+      const previousMonth = new Date(
+        now.getFullYear(),
+        now.getMonth() - 1,
+        1,
+      );
+
+      return (
+        date.getMonth() === previousMonth.getMonth() &&
+        date.getFullYear() === previousMonth.getFullYear()
+      );
+    }
+
+    return date.getFullYear() === now.getFullYear();
+  }
+
+  // CONVERTIR FECHAS PARA MOSTRARLAS EN EXCEL
+  function exportDate(timestamp: Timestamp | null) {
+    return timestamp
+      ? timestamp.toDate().toLocaleString("es-MX")
+      : "";
+  }
+
+  // GENERAR ARCHIVO EXCEL
+  function handleExportExcel(period: ExportPeriod) {
+    const exportReports = reports.filter((report) =>
+      isWithinExportPeriod(report.createdAt, period),
+    );
+
+    const exportRequests = materialRequests.filter((request) =>
+      isWithinExportPeriod(request.createdAt, period),
+    );
+
+    // IDENTIFICAR REPORTES CERRADOS POR APOYO EXTERNO APROBADO
+    const reportsWithExternalSupport = new Set(
+      exportRequests
+        .filter(
+          (request) =>
+            request.tipo === "apoyo_externo" &&
+            request.status === "Aprobada" &&
+            request.reportId,
+        )
+        .map((request) => request.reportId),
+    );
+
+    // HOJA 1: REPORTES
+    const reportRows = exportReports.map((report) => ({
+      Folio: report.folio || report.id,
+      "Fecha de registro": exportDate(report.createdAt),
+      Ubicación: report.salon,
+      Categoría: report.category,
+      Elemento: report.elemento,
+      Prioridad: report.priority,
+      Estado: report.status,
+      "Forma de cierre":
+        reportsWithExternalSupport.has(report.id)
+          ? "Apoyo externo aprobado"
+          : report.status === "Resuelto"
+            ? "Resuelto por mantenimiento"
+            : "",
+      Docente: report.reportedBy,
+      Descripción: report.description,
+      "Acciones realizadas": report.acciones || "",
+      Materiales: report.materiales || "",
+      "Motivo pendiente": report.motivoPendiente || "",
+      "Notas de avance": report.notasAvance || "",
+      "Avances registrados": (report.avances ?? [])
+        .map(
+          (avance) =>
+            `${exportDate(avance.fecha)} | ${avance.estado} | ${avance.por || ""} | ${avance.notas}${avance.motivo ? ` | Motivo: ${avance.motivo}` : ""}`,
+        )
+        .join("\n"),
+      "Fotografía inicial": report.photoUrl || "",
+      "Fotografías adicionales": (report.fotos ?? []).join("\n"),
+      "Fotografía de resolución": report.fotoResuelto || "",
+    }));
+
+    // HOJA 2: SOLICITUDES DE MATERIAL Y APOYO EXTERNO
+    const requestRows = exportRequests.map((request) => {
+      const relatedReport = reports.find(
+        (report) => report.id === request.reportId,
+      );
+
+      return {
+        Tipo:
+          request.tipo === "apoyo_externo"
+            ? "Apoyo externo"
+            : "Material",
+        "Folio del reporte": relatedReport?.folio || request.reportId || "",
+        Solicitud: request.material,
+        Observaciones: request.observation,
+        Solicitante: request.requestedBy,
+        "Fecha de solicitud": exportDate(request.createdAt),
+        Estado: request.status,
+        "Costo estimado (MXN)":
+          request.tipo === "apoyo_externo"
+            ? ""
+            : request.estimatedCost ?? 0,
+      };
+    });
+
+    // HOJA 3: RESUMEN GENERAL
+    const approvedMaterials = exportRequests.filter(
+      (request) =>
+        request.tipo !== "apoyo_externo" &&
+        request.status === "Aprobada",
+    );
+
+    const approvedExternalSupport = exportRequests.filter(
+      (request) =>
+        request.tipo === "apoyo_externo" &&
+        request.status === "Aprobada",
+    );
+
+    const totalExpenses = approvedMaterials.reduce(
+      (total, request) => total + (request.estimatedCost ?? 0),
+      0,
+    );
+
+    const summaryRows = [
+      { Concepto: "Total de reportes", Cantidad: exportReports.length },
+      {
+        Concepto: "Reportes pendientes",
+        Cantidad: exportReports.filter((r) => r.status === "Pendiente").length,
+      },
+      {
+        Concepto: "Reportes en proceso",
+        Cantidad: exportReports.filter((r) => r.status === "En proceso").length,
+      },
+      {
+        Concepto: "Reportes resueltos",
+        Cantidad: exportReports.filter((r) => r.status === "Resuelto").length,
+      },
+      {
+        Concepto: "Reportes cancelados",
+        Cantidad: exportReports.filter((r) => r.status === "Cancelado").length,
+      },
+      {
+        Concepto: "Solicitudes de material",
+        Cantidad: exportRequests.filter(
+          (r) => r.tipo !== "apoyo_externo",
+        ).length,
+      },
+      {
+        Concepto: "Materiales aprobados",
+        Cantidad: approvedMaterials.length,
+      },
+      {
+        Concepto: "Apoyos externos aprobados",
+        Cantidad: approvedExternalSupport.length,
+      },
+      {
+        Concepto: "Gasto estimado en materiales (MXN)",
+        Cantidad: totalExpenses,
+      },
+    ];
+
+   // EVITAR QUE UNA CELDA SUPERE EL LÍMITE DE EXCEL
+const safeReportRows = reportRows.map((row) =>
+  Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [
+      key,
+      typeof value === "string"
+        ? value.slice(0, 32767)
+        : value,
+    ]),
+  ),
+);
+
+const safeRequestRows = requestRows.map((row) =>
+  Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [
+      key,
+      typeof value === "string"
+        ? value.slice(0, 32767)
+        : value,
+    ]),
+  ),
+);
+
+// CREAR LIBRO DE EXCEL
+const workbook = XLSX.utils.book_new();
+
+const reportSheet = XLSX.utils.json_to_sheet(safeReportRows);
+const requestSheet = XLSX.utils.json_to_sheet(safeRequestRows);
+const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+
+    // ACTIVAR FILTROS Y AJUSTAR COLUMNAS
+    for (const [sheet, rows] of [
+      [reportSheet, reportRows],
+      [requestSheet, requestRows],
+    ] as const) {
+      if (rows.length > 0) {
+        sheet["!autofilter"] = {
+          ref: sheet["!ref"] || "A1",
+        };
+      }
+
+      sheet["!cols"] = Object.keys(rows[0] || {}).map((key) => ({
+        wch: Math.min(Math.max(key.length + 4, 16), 35),
+      }));
+    }
+
+    summarySheet["!cols"] = [
+      { wch: 42 },
+      { wch: 20 },
+    ];
+
+    XLSX.utils.book_append_sheet(workbook, reportSheet, "Reportes");
+    XLSX.utils.book_append_sheet(workbook, requestSheet, "Solicitudes");
+    XLSX.utils.book_append_sheet(workbook, summarySheet, "Resumen");
+
+    const periodNames: Record<ExportPeriod, string> = {
+      currentMonth: "Este_mes",
+      previousMonth: "Mes_anterior",
+      currentYear: "Este_ano",
+      all: "Todo_el_historial",
+    };
+
+    XLSX.writeFile(
+      workbook,
+      `RFM_BUHSAP_${periodNames[period]}.xlsx`,
+    );
+
+    setExportModalOpen(false);
+  }
 
   async function handleConfirmCancel() {
     if (!confirmReport || !onCancelReport || cancelling) return;
@@ -139,7 +387,7 @@ export function HistorialScreen({
 
   return (
     <>
-      <NavHeader/>
+      <NavHeader />
       <div className="flex-1 overflow-y-auto bg-[#f4f6fb] px-4 pt-5 pb-4 scrollbar-hide">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-base font-extrabold text-[#0e1f4d]">
@@ -148,6 +396,7 @@ export function HistorialScreen({
           {role === "admin" && (
             <button
               type="button"
+              onClick={() => setExportModalOpen(true)}
               className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-emerald-500"
             >
               <span aria-hidden="true">↓</span> Descargar excel
@@ -199,8 +448,17 @@ export function HistorialScreen({
                   <option value="En proceso">En proceso</option>
                   <option value="Pendiente">Pendiente</option>
                 </select>
-                <svg aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#17c3ce]" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#17c3ce]"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z"
+                    clipRule="evenodd"
+                  />
                 </svg>
               </div>
               <div className="relative min-w-0">
@@ -217,8 +475,17 @@ export function HistorialScreen({
                   <option value="Media">Media</option>
                   <option value="Urgente">Urgente</option>
                 </select>
-                <svg aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#17c3ce]" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#17c3ce]"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z"
+                    clipRule="evenodd"
+                  />
                 </svg>
               </div>
               <div className="relative min-w-0">
@@ -234,8 +501,17 @@ export function HistorialScreen({
                   <option value="day">Día</option>
                   <option value="month">Mes</option>
                 </select>
-                <svg aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#17c3ce]" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#17c3ce]"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z"
+                    clipRule="evenodd"
+                  />
                 </svg>
               </div>
             </div>
@@ -243,10 +519,7 @@ export function HistorialScreen({
 
           {dateFilterMode === "day" && (
             <div className="mt-2">
-              <label
-                htmlFor="history-day-filter"
-                className="sr-only"
-              >
+              <label htmlFor="history-day-filter" className="sr-only">
                 Elegir día
               </label>
               <input
@@ -395,7 +668,10 @@ export function HistorialScreen({
             aria-labelledby="cancel-history-report-title"
             className="w-full rounded-2xl bg-white p-5 shadow-xl"
           >
-            <h3 id="cancel-history-report-title" className="text-base font-extrabold text-[#0e1f4d]">
+            <h3
+              id="cancel-history-report-title"
+              className="text-base font-extrabold text-[#0e1f4d]"
+            >
               ¿Cancelar este reporte?
             </h3>
             <p className="mt-2 text-xs text-slate-500">
@@ -424,6 +700,70 @@ export function HistorialScreen({
                 {cancelling ? "Cancelando..." : "Cancelar reporte"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {exportModalOpen && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0e1f4d]/50 p-5">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-excel-title"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <h3
+              id="export-excel-title"
+              className="text-base font-extrabold text-[#0e1f4d]"
+            >
+              Descargar historial
+            </h3>
+
+            <p className="mt-2 text-xs text-slate-500">
+              Selecciona el periodo que deseas incluir en el archivo Excel.
+              Se exportarán todos los registros, sin aplicar los filtros de pantalla.
+            </p>
+
+            <div className="mt-5 space-y-2">
+              <button
+                type="button"
+                onClick={() => handleExportExcel("currentMonth")}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-left text-sm font-bold text-[#0e1f4d] transition hover:border-[#17c3ce] hover:bg-cyan-50"
+              >
+                Este mes
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExportExcel("previousMonth")}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-left text-sm font-bold text-[#0e1f4d] transition hover:border-[#17c3ce] hover:bg-cyan-50"
+              >
+                Mes anterior
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExportExcel("currentYear")}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-left text-sm font-bold text-[#0e1f4d] transition hover:border-[#17c3ce] hover:bg-cyan-50"
+              >
+                Todo el año actual
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExportExcel("all")}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-left text-sm font-bold text-[#0e1f4d] transition hover:border-[#17c3ce] hover:bg-cyan-50"
+              >
+                Todo el historial
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setExportModalOpen(false)}
+              className="mt-4 w-full rounded-xl bg-slate-100 py-2.5 text-xs font-extrabold text-slate-600 transition hover:bg-slate-200"
+            >
+              Cancelar
+            </button>
           </div>
         </div>
       )}

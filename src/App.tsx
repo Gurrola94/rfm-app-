@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { signOut, User } from "firebase/auth";
-import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc, setDoc } from "firebase/firestore";
+import {
+  collection,
+  addDoc,
+  doc,
+  updateDoc,
+  serverTimestamp,
+  deleteDoc,
+  setDoc,
+  writeBatch,
+} from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
 import { registerDeviceToken } from "@/lib/notifications";
 import logoRfm from "@/assets/logo_buhsab.png";
@@ -233,13 +242,63 @@ export default function App() {
     }
   }
 
-  async function handleRequestStatus(id: string, status: "Aprobada" | "Rechazada" | "Cancelada") {
-    if (firebaseConfigured && db) {
-      await updateDoc(doc(db, "materialRequests", id), { status });
-    } else {
-      setMaterialRequests((current) => current.map((request) => request.id === id ? { ...request, status } : request));
-    }
+
+async function handleRequestStatus(
+  id: string,
+  status: "Aprobada" | "Rechazada" | "Cancelada"
+) {
+  const request = materialRequests.find((item) => item.id === id);
+
+  if (!request) {
+    throw new Error("No se encontró la solicitud.");
   }
+
+  const isExternalSupport =
+    request.tipo === "apoyo_externo" && status === "Aprobada";
+
+  if (firebaseConfigured) {
+    if (!db) throw new Error("Firestore no está disponible.");
+
+    const batch = writeBatch(db);
+
+    // Actualizar el estado de la solicitud.
+    batch.update(doc(db, "materialRequests", id), {
+      status,
+    });
+
+    // Si se aprueba un apoyo externo, cerrar la falla relacionada.
+    if (isExternalSupport) {
+      if (!request.reportId) {
+        throw new Error("No se encontró el reporte relacionado con el apoyo externo.");
+      }
+
+      batch.update(doc(db, "reports", request.reportId), {
+        status: "Resuelto",
+      });
+    }
+
+    await batch.commit();
+  }
+
+  // Actualizar la información local.
+  setMaterialRequests((current) =>
+    current.map((item) =>
+      item.id === id ? { ...item, status } : item
+    )
+  );
+
+  // Actualizar la falla en la aplicación.
+  if (isExternalSupport) {
+    setReports((current) =>
+      current.map((report) =>
+        report.id === request.reportId
+          ? { ...report, status: "Resuelto" }
+          : report
+      )
+    );
+  }
+}
+
 
   async function handleCreateWorkNotice(
   notice: Pick<WorkNotice, "place" | "time" | "activity">
@@ -565,6 +624,7 @@ export default function App() {
           onMaterialRequest={(request) => setMaterialRequests((current) => [request, ...current])}
           onRequestStatus={(id, status) => void handleRequestStatus(id, status)}
           requesterName={sessionName}
+          requesterUid={effectiveUser?.uid ?? ""}
         />
       )}
 
