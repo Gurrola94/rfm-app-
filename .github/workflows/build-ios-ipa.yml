@@ -1,0 +1,48 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias y sincronizar iOS
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      - name: Compilar .xcarchive sin firma
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/App.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Empaquetar .ipa sin firma
+        working-directory: ios/App/build
+        run: |
+          mkdir -p Payload
+          cp -r App.xcarchive/Products/Applications/App.app Payload/
+          zip -r RFM-unsigned.ipa Payload
+
+      - name: Subir artefacto .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: RFM-iOS-IPA
+          path: ios/App/build/RFM-unsigned.ipa
