@@ -1,5 +1,6 @@
 /* eslint-disable require-jsdoc, max-len */
 import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {onSchedule} from "firebase-functions/v2/scheduler";
 import {
   onDocumentCreated,
   onDocumentUpdated,
@@ -76,6 +77,22 @@ async function obtenerTokensTecnicos(): Promise<string[]> {
   const resultados = await Promise.all(
     tecnicos.docs.map((tecnico) =>
       obtenerTokensUsuario(tecnico.id),
+    ),
+  );
+
+  return [...new Set(resultados.flat())];
+}
+
+// Obtener los tokens de todos los administradores.
+async function obtenerTokensAdministradores(): Promise<string[]> {
+  const administradores = await db
+    .collection("users")
+    .where("role", "==", "admin")
+    .get();
+
+  const resultados = await Promise.all(
+    administradores.docs.map((administrador) =>
+      obtenerTokensUsuario(administrador.id),
     ),
   );
 
@@ -166,6 +183,165 @@ export const notificarReporteResuelto = onDocumentUpdated(
 
     console.log(
       `Notificación de reporte resuelto procesada: ${event.params.reportId}`,
+    );
+  },
+);
+
+// 3. Notificar a los administradores cuando llega una solicitud de material o apoyo externo.
+export const notificarSolicitudAdministracion = onDocumentCreated(
+  {
+    document: "materialRequests/{requestId}",
+    region: "us-central1",
+  },
+  async (event) => {
+    const solicitud = event.data?.data();
+
+    if (!solicitud) return;
+
+    // Solo notificar solicitudes de material o apoyo externo.
+    if (!["material", "apoyo_externo"].includes(String(solicitud.tipo ?? ""))) {
+      return;
+    }
+
+    const tokens = await obtenerTokensAdministradores();
+
+    const esApoyo = solicitud.tipo === "apoyo_externo";
+
+    const titulo = esApoyo ?
+      "Nueva solicitud de apoyo externo" :
+      "Nueva solicitud de material";
+
+    const elemento = String(
+      solicitud.material ?? "Solicitud sin descripción",
+    );
+
+    const solicitante = String(
+      solicitud.requestedBy ?? "Técnico de mantenimiento",
+    );
+
+    await enviarNotificacion(
+      tokens,
+      titulo,
+      `${solicitante}: ${elemento}`,
+      {
+        type: esApoyo ?
+          "solicitud_apoyo_externo" :
+          "solicitud_material",
+        requestId: event.params.requestId,
+        reportId: String(solicitud.reportId ?? ""),
+      },
+    );
+
+    console.log(
+      `Notificación enviada a administración: ${event.params.requestId}`,
+    );
+  },
+);
+
+// 4. Notificar al docente cuando su reporte pasa a En proceso.
+export const notificarReporteEnProceso = onDocumentUpdated(
+  {
+    document: "reports/{reportId}",
+    region: "us-central1",
+  },
+  async (event) => {
+    const antes = event.data?.before.data();
+    const despues = event.data?.after.data();
+
+    if (!antes || !despues) return;
+
+    // Avisar únicamente cuando cambia a En proceso.
+    if (
+      antes.status === "En proceso" ||
+      despues.status !== "En proceso"
+    ) {
+      return;
+    }
+
+    const docenteUid = despues.reportedByUid;
+
+    if (typeof docenteUid !== "string" || !docenteUid) {
+      console.log("El reporte no tiene un docente asociado.");
+      return;
+    }
+
+    const tokens = await obtenerTokensUsuario(docenteUid);
+    const folio = String(despues.folio ?? "");
+
+    await enviarNotificacion(
+      tokens,
+      "Tu reporte está siendo atendido",
+      `El reporte con folio ${folio} ya está en proceso.`,
+      {
+        type: "reporte_en_proceso",
+        reportId: event.params.reportId,
+        folio,
+      },
+    );
+
+    console.log(
+      `Notificación de reporte en proceso procesada: ${event.params.reportId}`,
+    );
+  },
+);
+
+// 5. Notificar al técnico cuando se aprueba su solicitud.
+export const notificarSolicitudAprobada = onDocumentUpdated(
+  {
+    document: "materialRequests/{requestId}",
+    region: "us-central1",
+  },
+  async (event) => {
+    const antes = event.data?.before.data();
+    const despues = event.data?.after.data();
+
+    if (!antes || !despues) return;
+
+    // Avisar únicamente cuando cambia a Aprobada.
+    if (
+      antes.status === "Aprobada" ||
+      despues.status !== "Aprobada"
+    ) {
+      return;
+    }
+
+    const tecnicoUid = despues.requestedByUid;
+
+    if (typeof tecnicoUid !== "string" || !tecnicoUid) {
+      console.log(
+        `La solicitud ${event.params.requestId} no tiene requestedByUid.`,
+      );
+      return;
+    }
+
+    const tokens = await obtenerTokensUsuario(tecnicoUid);
+
+    const esApoyo = despues.tipo === "apoyo_externo";
+    const titulo = esApoyo ?
+      "Apoyo externo aprobado" :
+      "Material aprobado";
+
+    const elemento = String(
+      despues.material ?? "Tu solicitud",
+    );
+
+    await enviarNotificacion(
+      tokens,
+      titulo,
+      esApoyo ?
+        `Se aprobó tu solicitud de apoyo externo: ${elemento}.` :
+        `Se aprobó tu solicitud de material: ${elemento}.`,
+      {
+        type: esApoyo ?
+          "apoyo_externo_aprobado" :
+          "material_aprobado",
+        requestId: event.params.requestId,
+        reportId: String(despues.reportId ?? ""),
+      },
+    );
+
+    console.log(
+      `Notificación de solicitud aprobada procesada: ${event.params.requestId}`,
     );
   },
 );
@@ -294,3 +470,44 @@ export const crearReporte = onCall(
     };
   },
 );
+
+// 6. Cambiar automáticamente la semana A/B cada lunes.
+export const cambiarSemanaAutomatica = onSchedule(
+  {
+    schedule: "5 0 * * 1",
+    timeZone: "America/Ciudad_Juarez",
+    region: "us-central1",
+  },
+  async () => {
+    const horariosRef = db
+      .collection("configuracion")
+      .doc("horarios");
+
+    await db.runTransaction(async (transaction) => {
+      const horariosSnap = await transaction.get(horariosRef);
+
+      if (!horariosSnap.exists) {
+        console.error("No existe configuracion/horarios.");
+        return;
+      }
+
+      const semanaActual = horariosSnap.data()?.semanaActual;
+
+      if (semanaActual !== "A" && semanaActual !== "B") {
+        console.error("semanaActual debe contener A o B.");
+        return;
+      }
+
+      const nuevaSemana = semanaActual === "A" ? "B" : "A";
+
+      transaction.update(horariosRef, {
+        semanaActual: nuevaSemana,
+      });
+
+      console.log(
+        `Cambio automático de semana: ${semanaActual} → ${nuevaSemana}`,
+      );
+    });
+  },
+);
+

@@ -10,6 +10,9 @@ import {
 } from "@/constants";
 import type { MaterialRequest, Priority, Report, Role, Tab } from "@/types";
 import { formatDateTime } from "@/utils/format";
+import { Capacitor } from "@capacitor/core";
+import { Directory, Filesystem } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import * as XLSX from "xlsx";
 
 type HistoryStatus = Extract<
@@ -102,7 +105,7 @@ export function HistorialScreen({
   }
 
   // GENERAR ARCHIVO EXCEL
-  function handleExportExcel(period: ExportPeriod) {
+  async function handleExportExcel(period: ExportPeriod) {
     const exportReports = reports.filter((report) =>
       isWithinExportPeriod(report.createdAt, period),
     );
@@ -296,13 +299,45 @@ const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
       currentYear: "Este_ano",
       all: "Todo_el_historial",
     };
+    //AQUI
 
-    XLSX.writeFile(
-      workbook,
-      `RFM_BUHSAP_${periodNames[period]}.xlsx`,
-    );
+    // NOMBRE DEL ARCHIVO
+    const fileName = `RFM_BUHSAP_${periodNames[period]}.xlsx`;
 
-    setExportModalOpen(false);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        // GENERAR EXCEL EN BASE64 PARA EL CELULAR
+        const excelBase64 = XLSX.write(workbook, {
+          bookType: "xlsx",
+          type: "base64",
+        });
+
+        // GUARDAR ARCHIVO TEMPORALMENTE EN EL DISPOSITIVO
+        const file = await Filesystem.writeFile({
+          path: fileName,
+          data: excelBase64,
+          directory: Directory.Cache,
+        });
+
+        // ABRIR OPCIONES PARA COMPARTIR O GUARDAR
+
+      await Share.share({
+        title: "Reporte Excel RFM BUHSAP",
+        text: "Archivo de reportes de mantenimiento RFM BUHSAP",
+        files: [file.uri],
+        dialogTitle: "Compartir o guardar archivo Excel",
+      });
+
+      } else {
+        // DESCARGA NORMAL EN COMPUTADORA
+        XLSX.writeFile(workbook, fileName);
+      }
+
+      setExportModalOpen(false);
+    } catch (error) {
+      console.error("Error al exportar Excel:", error);
+      alert("No se pudo generar o compartir el archivo Excel. Inténtalo nuevamente.");
+    }
   }
 
   async function handleConfirmCancel() {
