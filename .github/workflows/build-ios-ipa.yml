@@ -16,13 +16,18 @@ jobs:
           node-version: '22.x'
           check-latest: true
 
+      - name: Crear archivo .env desde Secrets
+        env:
+          ENV_CONTENT: ${{ secrets.ENV_FILE }}
+        run: |
+          printf "%s\n" "$ENV_CONTENT" > .env
+
       - name: Instalar dependencias y sincronizar iOS
         run: |
           node -v
           npm ci
           npm run build
           npx cap sync ios
-
 
       - name: Compilar .xcarchive sin firma
         working-directory: ios/App
@@ -35,7 +40,7 @@ jobs:
             archive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_IDENTITY=""
 
       - name: Empaquetar .ipa sin firma
         working-directory: ios/App/build
