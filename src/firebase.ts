@@ -1,5 +1,11 @@
 import { initializeApp, getApp, getApps, FirebaseApp } from "firebase/app";
-import { getAuth, Auth } from "firebase/auth";
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  Auth,
+} from "firebase/auth";
 import { getDatabase, Database } from "firebase/database";
 
 const firebaseConfig = {
@@ -23,9 +29,19 @@ let auth: Auth | null = null;
 let db: Database | null = null;
 
 if (firebaseConfigured) {
-  app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  db = getDatabase(app);
+  try {
+    app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    try {
+      auth = initializeAuth(app, {
+        persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      });
+    } catch {
+      auth = getAuth(app);
+    }
+    db = getDatabase(app);
+  } catch (err) {
+    console.error("Error inicializando Firebase:", err);
+  }
 }
 
 export { auth, db };
